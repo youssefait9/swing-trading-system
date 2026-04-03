@@ -1,43 +1,68 @@
 import streamlit as st
 import pandas as pd
 import requests
+import time
 
-st.set_page_config(page_title="Scanner Pro", layout="wide")
-st.title("📊 نظام تحليل الأسهم الأمريكية - Swing Trading")
+st.set_page_config(page_title="Swing Breakout Scanner", layout="wide")
 
-# إعدادات جانبية
+st.title("🔍 ماسح اختراقات الأسهم الأمريكية (Swing Trading)")
+
+# إعدادات المفتاح في الشريط الجانبي
 api_key = st.sidebar.text_input("Polygon API Key", type="password")
-symbol = st.text_input("أدخل رمز السهم", "AAPL").upper()
+watchlist = ["AAPL", "NVDA", "TSLA", "AMD", "MSFT", "META", "AMZN", "NFLX", "GOOGL"]
 
-if st.button("بدء التحليل الفني"):
+st.sidebar.write("---")
+st.sidebar.write("📋 الأسهم المفحوصة:", ", ".join(watchlist))
+
+if st.button("🚀 ابدأ مسح السوق الآن"):
     if not api_key:
-        st.warning("رجاءً أدخل مفتاح الـ API")
+        st.error("الرجاء إدخال مفتاح API في القائمة الجانبية.")
     else:
-        url = f"https://api.polygon.io/v2/aggs/ticker/{symbol}/range/1/day/2024-01-01/2026-12-31?apiKey={api_key}"
-        res = requests.get(url).json()
+        results = []
+        progress_bar = st.progress(0)
         
-        if 'results' in res:
-            df = pd.DataFrame(res['results'])
-            df = df.rename(columns={'c': 'Price', 'v': 'Volume'})
+        for i, symbol in enumerate(watchlist):
+            # تحديث شريط التقدم
+            progress_bar.progress((i + 1) / len(watchlist))
             
-            # حساب المؤشرات
-            ma200 = df['Price'].rolling(200).mean().iloc[-1]
-            avg_vol = df['Volume'].tail(20).mean()
-            current_price = df['Price'].iloc[-1]
-            vol_ratio = df['Volume'].iloc[-1] / avg_vol
-
-            # عرض النتائج في بطاقات
-            c1, c2, c3 = st.columns(3)
-            c1.metric("السعر", f"${current_price}")
-            c2.metric("نسبة الفوليوم", f"{vol_ratio:.2f}x")
-            c3.metric("متوسط 200 يوم", f"${ma200:.2f}")
-
-            # التوصية الآلية
-            if current_price > ma200 and vol_ratio > 1.5:
-                st.success("🚀 إشارة دخول: السهم فوق المتوسط وفوليوم اختراق قوي!")
-            else:
-                st.info("⌛ الشروط لم تكتمل بعد (نحتاج فوليوم > 1.5 وسعر فوق MA200)")
+            url = f"https://api.polygon.io/v2/aggs/ticker/{symbol}/range/1/day/2024-01-01/2026-12-31?apiKey={api_key}"
+            response = requests.get(url).json()
+            
+            if 'results' in response:
+                df = pd.DataFrame(response['results'])
+                df = df.rename(columns={'c': 'Price', 'v': 'Volume'})
                 
-            st.line_chart(df['Price'].tail(100))
-        else:
-            st.error("لم نجد بيانات لهذا السهم.")
+                # الحسابات الفنية
+                current_price = df['Price'].iloc[-1]
+                avg_vol = df['Volume'].tail(20).mean()
+                vol_ratio = df['Volume'].iloc[-1] / avg_vol
+                ma200 = df['Price'].rolling(200).mean().iloc[-1]
+                
+                # شروط الاستراتيجية (التي حددتها أنت)
+                is_bullish = current_price > ma200
+                is_breakout = vol_ratio > 1.5
+                
+                status = "✅ شراء (Breakout)" if (is_bullish and is_breakout) else "⏳ انتظار"
+                
+                results.append({
+                    "السهم": symbol,
+                    "السعر": f"${current_price:.2f}",
+                    "قوة الفوليوم": f"{vol_ratio:.2f}x",
+                    "فوق MA200": "نعم" if is_bullish else "لا",
+                    "الحالة": status
+                })
+            
+            # تأخير بسيط لتجنب حظر الـ API (الخطة المجانية تسمح بـ 5 طلبات في الدقيقة)
+            time.sleep(12) 
+
+        # عرض النتائج في جدول احترافي
+        st.subheader("📊 نتائج المسح")
+        res_df = pd.DataFrame(results)
+        
+        # تلوين الحالة
+        def color_status(val):
+            color = '#2ecc71' if 'شراء' in val else '#f1c40f'
+            return f'background-color: {color}; color: black; font-weight: bold'
+
+        st.table(res_df.style.applymap(color_status, subset=['الحالة']))
+
