@@ -1,0 +1,43 @@
+import streamlit as st
+import pandas as pd
+import requests
+
+st.set_page_config(page_title="Scanner Pro", layout="wide")
+st.title("📊 نظام تحليل الأسهم الأمريكية - Swing Trading")
+
+# إعدادات جانبية
+api_key = st.sidebar.text_input("Polygon API Key", type="password")
+symbol = st.text_input("أدخل رمز السهم", "AAPL").upper()
+
+if st.button("بدء التحليل الفني"):
+    if not api_key:
+        st.warning("رجاءً أدخل مفتاح الـ API")
+    else:
+        url = f"https://api.polygon.io/v2/aggs/ticker/{symbol}/range/1/day/2024-01-01/2026-12-31?apiKey={api_key}"
+        res = requests.get(url).json()
+        
+        if 'results' in res:
+            df = pd.DataFrame(res['results'])
+            df = df.rename(columns={'c': 'Price', 'v': 'Volume'})
+            
+            # حساب المؤشرات
+            ma200 = df['Price'].rolling(200).mean().iloc[-1]
+            avg_vol = df['Volume'].tail(20).mean()
+            current_price = df['Price'].iloc[-1]
+            vol_ratio = df['Volume'].iloc[-1] / avg_vol
+
+            # عرض النتائج في بطاقات
+            c1, c2, c3 = st.columns(3)
+            c1.metric("السعر", f"${current_price}")
+            c2.metric("نسبة الفوليوم", f"{vol_ratio:.2f}x")
+            c3.metric("متوسط 200 يوم", f"${ma200:.2f}")
+
+            # التوصية الآلية
+            if current_price > ma200 and vol_ratio > 1.5:
+                st.success("🚀 إشارة دخول: السهم فوق المتوسط وفوليوم اختراق قوي!")
+            else:
+                st.info("⌛ الشروط لم تكتمل بعد (نحتاج فوليوم > 1.5 وسعر فوق MA200)")
+                
+            st.line_chart(df['Price'].tail(100))
+        else:
+            st.error("لم نجد بيانات لهذا السهم.")
